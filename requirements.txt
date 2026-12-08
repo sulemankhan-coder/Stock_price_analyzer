@@ -1,0 +1,4 @@
+# Phase 1: Stock Market Data Collection
+yfinance
+pandas
+curl_cffi

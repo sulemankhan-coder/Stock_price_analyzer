@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# ==============================================================================
+# Project-Specific Additions (Stock_price_analyzer)
+# Note: .env, .venv, venv/, __pycache__/, *.py[codz], and .ipynb_checkpoints
+# are already ignored in the Python template sections above.
+# Note: data/*.csv and backend/saved_models/*.joblib are intentionally NOT ignored.
+# ==============================================================================
+
+# Secret keys & environment files
+.env.*
+
+# Large AI model weights (>100 MB GitHub limit)
+backend/saved_models/finbert/
+
+# React / Node artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
