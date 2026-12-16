@@ -1,0 +1,186 @@
+{
+  "feature_columns": [
+    "Open",
+    "High",
+    "Low",
+    "Close",
+    "Volume",
+    "MA_5",
+    "MA_10",
+    "Daily_Return",
+    "Volatility_5"
+  ],
+  "target_column": "Tomorrow_Close",
+  "tickers": {
+    "AAPL": {
+      "best_model": "LinearRegression",
+      "model_file": "AAPL_model.joblib",
+      "train_rows": 594,
+      "test_rows": 149,
+      "train_rmse": 3.6436,
+      "test_rmse": 5.3008,
+      "test_mae": 3.8583,
+      "test_r2": 0.9341,
+      "directional_accuracy": 51.01,
+      "all_models": {
+        "LinearRegression": {
+          "train_rmse": 3.6436,
+          "test_rmse": 5.3008,
+          "test_mae": 3.8583,
+          "test_r2": 0.9341,
+          "directional_accuracy": 51.01
+        },
+        "DecisionTree": {
+          "train_rmse": 3.1291,
+          "test_rmse": 44.652,
+          "test_mae": 39.8211,
+          "test_r2": -3.6745,
+          "directional_accuracy": 48.99
+        },
+        "XGBoost": {
+          "train_rmse": 2.4353,
+          "test_rmse": 48.8586,
+          "test_mae": 44.3808,
+          "test_r2": -4.5967,
+          "directional_accuracy": 48.32
+        }
+      }
+    },
+    "MSFT": {
+      "best_model": "LinearRegression",
+      "model_file": "MSFT_model.joblib",
+      "train_rows": 594,
+      "test_rows": 149,
+      "train_rmse": 6.3035,
+      "test_rmse": 10.0497,
+      "test_mae": 7.2163,
+      "test_r2": 0.9683,
+      "directional_accuracy": 55.03,
+      "all_models": {
+        "LinearRegression": {
+          "train_rmse": 6.3035,
+          "test_rmse": 10.0497,
+          "test_mae": 7.2163,
+          "test_r2": 0.9683,
+          "directional_accuracy": 55.03
+        },
+        "DecisionTree": {
+          "train_rmse": 5.4218,
+          "test_rmse": 11.9527,
+          "test_mae": 8.6469,
+          "test_r2": 0.9551,
+          "directional_accuracy": 53.02
+        },
+        "XGBoost": {
+          "train_rmse": 4.1337,
+          "test_rmse": 12.0182,
+          "test_mae": 8.9948,
+          "test_r2": 0.9546,
+          "directional_accuracy": 46.98
+        }
+      }
+    },
+    "NVDA": {
+      "best_model": "LinearRegression",
+      "model_file": "NVDA_model.joblib",
+      "train_rows": 594,
+      "test_rows": 149,
+      "train_rmse": 3.8457,
+      "test_rmse": 6.5362,
+      "test_mae": 4.7562,
+      "test_r2": 0.9163,
+      "directional_accuracy": 52.35,
+      "all_models": {
+        "LinearRegression": {
+          "train_rmse": 3.8457,
+          "test_rmse": 6.5362,
+          "test_mae": 4.7562,
+          "test_r2": 0.9163,
+          "directional_accuracy": 52.35
+        },
+        "DecisionTree": {
+          "train_rmse": 3.4491,
+          "test_rmse": 18.0444,
+          "test_mae": 14.8631,
+          "test_r2": 0.3623,
+          "directional_accuracy": 53.69
+        },
+        "XGBoost": {
+          "train_rmse": 2.6125,
+          "test_rmse": 13.5415,
+          "test_mae": 11.0709,
+          "test_r2": 0.6409,
+          "directional_accuracy": 55.03
+        }
+      }
+    },
+    "GOOGL": {
+      "best_model": "LinearRegression",
+      "model_file": "GOOGL_model.joblib",
+      "train_rows": 594,
+      "test_rows": 149,
+      "train_rmse": 4.0575,
+      "test_rmse": 7.9939,
+      "test_mae": 5.6513,
+      "test_r2": 0.9379,
+      "directional_accuracy": 48.99,
+      "all_models": {
+        "LinearRegression": {
+          "train_rmse": 4.0575,
+          "test_rmse": 7.9939,
+          "test_mae": 5.6513,
+          "test_r2": 0.9379,
+          "directional_accuracy": 48.99
+        },
+        "DecisionTree": {
+          "train_rmse": 3.4485,
+          "test_rmse": 17.5479,
+          "test_mae": 13.2012,
+          "test_r2": 0.7009,
+          "directional_accuracy": 48.99
+        },
+        "XGBoost": {
+          "train_rmse": 2.574,
+          "test_rmse": 13.811,
+          "test_mae": 10.5059,
+          "test_r2": 0.8147,
+          "directional_accuracy": 52.35
+        }
+      }
+    },
+    "TSLA": {
+      "best_model": "LinearRegression",
+      "model_file": "TSLA_model.joblib",
+      "train_rows": 594,
+      "test_rows": 149,
+      "train_rmse": 11.1209,
+      "test_rmse": 12.7791,
+      "test_mae": 9.4514,
+      "test_r2": 0.8461,
+      "directional_accuracy": 53.69,
+      "all_models": {
+        "LinearRegression": {
+          "train_rmse": 11.1209,
+          "test_rmse": 12.7791,
+          "test_mae": 9.4514,
+          "test_r2": 0.8461,
+          "directional_accuracy": 53.69
+        },
+        "DecisionTree": {
+          "train_rmse": 9.3237,
+          "test_rmse": 15.1181,
+          "test_mae": 11.4084,
+          "test_r2": 0.7846,
+          "directional_accuracy": 55.03
+        },
+        "XGBoost": {
+          "train_rmse": 7.3526,
+          "test_rmse": 13.3172,
+          "test_mae": 9.8658,
+          "test_r2": 0.8329,
+          "directional_accuracy": 52.35
+        }
+      }
+    }
+  }
+}
