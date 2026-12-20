@@ -232,6 +232,7 @@ __marimo__/
 
 # Secret keys & environment files
 .env.*
+!.env.example
 
 # Large AI model weights (>100 MB GitHub limit)
 backend/saved_models/finbert/

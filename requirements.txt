@@ -2,3 +2,16 @@
 yfinance
 pandas
 curl_cffi
+
+# Phase 2 & 3: Feature Engineering & ML Model Training
+numpy
+matplotlib
+scikit-learn
+xgboost
+joblib
+
+# Phase 4: Finnhub News Sentiment & FinBERT Risk Engine
+requests
+python-dotenv
+torch
+transformers
