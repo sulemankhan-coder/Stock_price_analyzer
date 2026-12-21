@@ -15,3 +15,13 @@ requests
 python-dotenv
 torch
 transformers
+
+# Phase 5: FastAPI Backend + MongoDB
+fastapi
+uvicorn[standard]
+pymongo
+
+# Phase 5: Tests (pytest backend/tests)
+pytest
+httpx
+mongomock

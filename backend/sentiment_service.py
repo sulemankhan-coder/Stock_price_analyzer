@@ -14,13 +14,12 @@ from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import statistics
+import threading
 import time
 from typing import Any
 
 from dotenv import load_dotenv
 import requests
-import torch
-from transformers import pipeline
 
 # Resolve repository root .env reliably regardless of current working directory
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +34,8 @@ CACHE_TTL_SECONDS = 900
 
 # Module-level lazy singleton for ProsusAI/finbert (~438 MB weights)
 _finbert_pipeline: Any = None
+# Guards the one-time model load when FastAPI serves concurrent requests in threads
+_finbert_lock = threading.Lock()
 
 # In-memory TTL cache: {(ticker, days, max_headlines): (cached_epoch_sec, result_dict)}
 _sentiment_cache: dict[tuple[str, int, int], tuple[float, dict[str, Any]]] = {}
@@ -60,13 +61,18 @@ def get_finbert_pipeline() -> Any:
     """
     global _finbert_pipeline
     if _finbert_pipeline is None:
-        device = 0 if torch.cuda.is_available() else -1
-        _finbert_pipeline = pipeline(
-            "text-classification",
-            model=FINBERT_MODEL_NAME,
-            top_k=None,
-            device=device,
-        )
+        with _finbert_lock:
+            if _finbert_pipeline is None:
+                import torch
+                from transformers import pipeline
+
+                device = 0 if torch.cuda.is_available() else -1
+                _finbert_pipeline = pipeline(
+                    "text-classification",
+                    model=FINBERT_MODEL_NAME,
+                    top_k=None,
+                    device=device,
+                )
     return _finbert_pipeline
 
 
