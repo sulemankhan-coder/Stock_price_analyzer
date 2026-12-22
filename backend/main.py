@@ -28,16 +28,28 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import agent_rules, config, predict_service, risk_service, sentiment_service
+from backend import (
+    agent_rules,
+    backtest_service,
+    config,
+    portfolio_service,
+    predict_service,
+    risk_service,
+    sentiment_service,
+)
 from backend.database import database, serialize_doc
 from backend.schemas import (
     AnalysisResponse,
+    BacktestResponse,
     HealthResponse,
     HistoryResponse,
     NewsArchiveResponse,
+    PortfolioResponse,
     PredictionResponse,
     SentimentResponse,
     StocksResponse,
+    TradeExecutionResponse,
+    TradeRequest,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -81,7 +93,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -324,3 +336,56 @@ def news_archive(
         "count": len(articles),
         "articles": articles,
     }
+
+
+# ---------------------------------------------------------------------------
+# Strategy Backtesting (Equity Curve)
+# ---------------------------------------------------------------------------
+@app.get("/api/backtest/{ticker}", response_model=BacktestResponse, tags=["Backtesting"])
+def backtest(
+    ticker: str = TICKER_PATH,
+    days: int = Query(60, ge=15, le=180, description="Number of past trading days to simulate"),
+    initial_capital: float = Query(10000.0, ge=100.0, le=1_000_000.0),
+    refresh: bool = Query(False, description="Bypass backtest price cache"),
+) -> dict[str, Any]:
+    symbol = _validate_ticker(ticker)
+    try:
+        return backtest_service.run_strategy_backtest(
+            symbol,
+            days=days,
+            initial_capital=initial_capital,
+            force_refresh=refresh,
+        )
+    except predict_service.PriceDataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Virtual Paper Trading Portfolio ($10,000 Demo Wallet)
+# ---------------------------------------------------------------------------
+@app.get("/api/portfolio", response_model=PortfolioResponse, tags=["Paper Trading"])
+def get_portfolio() -> dict[str, Any]:
+    return portfolio_service.get_portfolio_snapshot(database)
+
+
+@app.post("/api/portfolio/trade", response_model=TradeExecutionResponse, tags=["Paper Trading"])
+def place_paper_trade(payload: TradeRequest) -> dict[str, Any]:
+    symbol = _validate_ticker(payload.ticker)
+    try:
+        return portfolio_service.execute_paper_trade(
+            database,
+            ticker=symbol,
+            side=payload.side,
+            shares=payload.shares,
+            amount_usd=payload.amount_usd,
+            note=payload.note,
+        )
+    except portfolio_service.PaperTradeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except predict_service.PriceDataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/portfolio/reset", response_model=PortfolioResponse, tags=["Paper Trading"])
+def reset_portfolio() -> dict[str, Any]:
+    return portfolio_service.reset_paper_portfolio(database)

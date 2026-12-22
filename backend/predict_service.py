@@ -26,7 +26,7 @@ import math
 import threading
 import time
 import warnings
-from datetime import time as dt_time
+from datetime import datetime, time as dt_time, timezone
 from typing import Any
 
 import joblib
@@ -45,8 +45,10 @@ _models: dict[str, Any] = {}
 _metrics: dict[str, Any] | None = None
 _model_lock = threading.RLock()
 
-# {ticker: (cached_epoch_sec, ohlcv_df, data_source, warning, excluded_intraday)}
-_price_cache: dict[str, tuple[float, pd.DataFrame, str, str | None, bool]] = {}
+# {ticker: (cached_epoch_sec, ohlcv_df, data_source, warning, excluded_intraday, live_quote)}
+_price_cache: dict[
+    str, tuple[float, pd.DataFrame, str, str | None, bool, dict[str, Any] | None]
+] = {}
 _price_lock = threading.Lock()
 
 
@@ -174,13 +176,137 @@ YAHOO_CHART_URLS = (
 YAHOO_HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
-def _fetch_yahoo_chart_v8(symbol: str, timeout_s: float) -> tuple[pd.DataFrame, bool]:
+def _determine_market_state(meta: dict[str, Any], now_epoch: float | None = None) -> str:
+    """Classify US market state ('REGULAR', 'PRE', 'POST', 'CLOSED') from Yahoo trading periods."""
+    now = time.time() if now_epoch is None else float(now_epoch)
+    periods = meta.get("currentTradingPeriod") if isinstance(meta, dict) else None
+    if isinstance(periods, dict):
+        for key, label in (("regular", "REGULAR"), ("pre", "PRE"), ("post", "POST")):
+            block = periods.get(key)
+            if isinstance(block, dict):
+                start, end = block.get("start"), block.get("end")
+                if isinstance(start, (int, float)) and isinstance(end, (int, float)):
+                    if start <= now < end:
+                        return label
+        return "CLOSED"
+
+    now_et = pd.Timestamp.now(tz="America/New_York")
+    if now_et.weekday() >= 5:
+        return "CLOSED"
+    t = now_et.time()
+    if dt_time(9, 30) <= t < dt_time(16, 0):
+        return "REGULAR"
+    if dt_time(4, 0) <= t < dt_time(9, 30):
+        return "PRE"
+    if dt_time(16, 0) <= t < dt_time(20, 0):
+        return "POST"
+    return "CLOSED"
+
+
+def _build_live_quote(
+    *,
+    price: Any,
+    df: pd.DataFrame,
+    excluded: bool,
+    market_state: str,
+    quoted_at: str | None = None,
+    quote_date_et: str | None = None,
+    day_high: Any = None,
+    day_low: Any = None,
+    volume: Any = None,
+) -> dict[str, Any] | None:
+    """Build a structured real-time quote without touching the settled daily candle frame."""
+    clean_price = _round(price, 4)
+    if clean_price is None or clean_price <= 0:
+        return None
+
+    last_settled_date = str(df["Date"].iloc[-1]) if len(df) > 0 else None
+    is_intraday = bool(
+        excluded
+        or (
+            quote_date_et is not None
+            and last_settled_date is not None
+            and quote_date_et > last_settled_date
+        )
+    )
+
+    ref_close: float | None = None
+    if is_intraday and len(df) >= 1:
+        ref_close = float(df["Close"].iloc[-1])
+    elif not is_intraday and len(df) >= 2:
+        ref_close = float(df["Close"].iloc[-2])
+
+    change = None
+    change_pct = None
+    if ref_close is not None and math.isfinite(ref_close) and ref_close != 0:
+        diff = clean_price - ref_close
+        change = _round(diff, 4)
+        change_pct = _round((diff / ref_close) * 100.0, 4)
+
+    clean_vol: int | None = None
+    try:
+        if volume is not None and pd.notna(volume):
+            v = int(volume)
+            if v >= 0:
+                clean_vol = v
+    except (TypeError, ValueError):
+        clean_vol = None
+
+    return {
+        "price": clean_price,
+        "change": change,
+        "change_pct": change_pct,
+        "day_high": _round(day_high, 4),
+        "day_low": _round(day_low, 4),
+        "volume": clean_vol,
+        "quoted_at": quoted_at,
+        "market_state": market_state,
+        "is_intraday": is_intraday,
+    }
+
+
+def _extract_yahoo_meta_quote(
+    meta: dict[str, Any], df: pd.DataFrame, excluded: bool
+) -> dict[str, Any] | None:
+    """Extract live intraday quote fields from Yahoo v8 chart `meta` payload."""
+    if not isinstance(meta, dict):
+        return None
+
+    tz_name = meta.get("exchangeTimezoneName") or "America/New_York"
+    raw_ts = meta.get("regularMarketTime")
+    quoted_at: str | None = None
+    quote_date_et: str | None = None
+    if isinstance(raw_ts, (int, float)) and raw_ts > 0:
+        dt_utc = datetime.fromtimestamp(float(raw_ts), tz=timezone.utc)
+        quoted_at = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            quote_date_et = pd.Timestamp(dt_utc).tz_convert(tz_name).strftime("%Y-%m-%d")
+        except Exception:
+            quote_date_et = dt_utc.strftime("%Y-%m-%d")
+
+    return _build_live_quote(
+        price=meta.get("regularMarketPrice"),
+        df=df,
+        excluded=excluded,
+        market_state=_determine_market_state(meta),
+        quoted_at=quoted_at,
+        quote_date_et=quote_date_et,
+        day_high=meta.get("regularMarketDayHigh"),
+        day_low=meta.get("regularMarketDayLow"),
+        volume=meta.get("regularMarketVolume"),
+    )
+
+
+def _fetch_yahoo_chart_v8(
+    symbol: str, timeout_s: float
+) -> tuple[pd.DataFrame, bool, dict[str, Any] | None]:
     """
-    Fetch daily OHLCV directly from Yahoo Finance's v8 chart endpoint.
+    Fetch daily OHLCV + live quote directly from Yahoo Finance's v8 chart endpoint.
 
     Uses the exact same underlying Yahoo Finance dataset as `yfinance` (with
     adjclose/close auto-adjustment) without hanging on `fc.yahoo.com` consent
-    cookie requests.
+    cookie requests. Also extracts `meta.regularMarketPrice` so the UI can show
+    the real-time intraday quote while keeping the ML daily bars clean.
     """
     last_err: Exception | None = None
     for template in YAHOO_CHART_URLS:
@@ -197,10 +323,11 @@ def _fetch_yahoo_chart_v8(symbol: str, timeout_s: float) -> tuple[pd.DataFrame, 
             if not results:
                 raise PriceDataUnavailableError(f"Yahoo chart API returned no data for {symbol}")
             res = results[0]
+            meta = res.get("meta") or {}
             timestamps = res.get("timestamp") or []
             quote = ((res.get("indicators") or {}).get("quote") or [{}])[0]
             adj_list = ((res.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose")
-            tz_name = (res.get("meta") or {}).get("exchangeTimezoneName") or "America/New_York"
+            tz_name = meta.get("exchangeTimezoneName") or "America/New_York"
 
             idx = pd.to_datetime(timestamps, unit="s", utc=True).tz_convert(tz_name)
             df = pd.DataFrame(
@@ -222,15 +349,17 @@ def _fetch_yahoo_chart_v8(symbol: str, timeout_s: float) -> tuple[pd.DataFrame, 
 
             if df.dropna().empty:
                 raise PriceDataUnavailableError(f"Yahoo chart API returned empty bars for {symbol}")
-            return _normalize_yf_history(df)
+            clean_df, excluded = _normalize_yf_history(df)
+            live_quote = _extract_yahoo_meta_quote(meta, clean_df, excluded)
+            return clean_df, excluded, live_quote
         except Exception as exc:
             last_err = exc
     raise PriceDataUnavailableError(f"Yahoo chart API failed for {symbol}: {last_err}")
 
 
-def _fetch_live_history(symbol: str) -> tuple[pd.DataFrame, bool]:
+def _fetch_live_history(symbol: str) -> tuple[pd.DataFrame, bool, dict[str, Any] | None]:
     """
-    Fetch live daily OHLCV from Yahoo Finance with a strict wall-clock timeout.
+    Fetch live daily OHLCV + intraday quote from Yahoo Finance with a strict wall-clock timeout.
 
     Tries Yahoo Finance's direct v8 chart API first (~1.5s, avoids fc.yahoo.com
     cookie hangs), then falls back to `yfinance.Ticker().history()`.
@@ -266,7 +395,21 @@ def _fetch_live_history(symbol: str) -> tuple[pd.DataFrame, bool]:
     raw = box.get("raw")
     if raw is None or raw.empty:
         raise PriceDataUnavailableError(f"yfinance returned no rows for {symbol}")
-    return _normalize_yf_history(raw)
+    clean_df, excluded = _normalize_yf_history(raw)
+    live_quote: dict[str, Any] | None = None
+    if excluded and len(raw) > 0:
+        last_bar = raw.iloc[-1]
+        live_quote = _build_live_quote(
+            price=last_bar.get("Close"),
+            df=clean_df,
+            excluded=True,
+            market_state=_determine_market_state({}),
+            quoted_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            day_high=last_bar.get("High"),
+            day_low=last_bar.get("Low"),
+            volume=last_bar.get("Volume"),
+        )
+    return clean_df, excluded, live_quote
 
 
 def _load_csv_history(symbol: str, rows: int = FALLBACK_CSV_ROWS) -> pd.DataFrame:
@@ -286,25 +429,32 @@ def get_price_history(ticker: str, force_refresh: bool = False) -> dict[str, Any
     Return recent daily OHLCV rows for `ticker`, preferring live Yahoo Finance data.
 
     Result keys: df, data_source ("live_yfinance" | "cached_csv"), warning,
-    excluded_intraday_bar.  Cached in memory for PRICE_CACHE_TTL_SECONDS.
+    excluded_intraday_bar, live_quote. Cached in memory for PRICE_CACHE_TTL_SECONDS.
     """
     symbol = normalize_ticker(ticker)
 
     with _price_lock:
         hit = _price_cache.get(symbol)
         if hit and not force_refresh and (time.time() - hit[0]) < config.PRICE_CACHE_TTL_SECONDS:
-            _, df, source, warning, excluded = hit
+            _, df, source, warning, excluded, live_quote = hit
             return {
                 "df": df.copy(),
                 "data_source": source,
                 "warning": warning,
                 "excluded_intraday_bar": excluded,
+                "live_quote": dict(live_quote) if live_quote else None,
             }
 
     warning: str | None = None
     excluded = False
+    live_quote: dict[str, Any] | None = None
     try:
-        df, excluded = _fetch_live_history(symbol)
+        fetched = _fetch_live_history(symbol)
+        if len(fetched) == 3:
+            df, excluded, live_quote = fetched
+        else:
+            df, excluded = fetched  # backwards compatibility with 2-tuple mocks
+            live_quote = None
         if len(df) < MIN_ROWS_FOR_FEATURES:
             raise PriceDataUnavailableError(
                 f"yfinance returned only {len(df)} complete rows for {symbol}"
@@ -315,14 +465,28 @@ def get_price_history(ticker: str, force_refresh: bool = False) -> dict[str, Any
         df = _load_csv_history(symbol)
         source = "cached_csv"
         excluded = False
+        live_quote = None
         warning = (
             f"Live Yahoo Finance data unavailable ({exc}). Using offline snapshot "
             f"data/all_prices.csv ending {df['Date'].iloc[-1]}; prediction may be stale."
         )
 
     with _price_lock:
-        _price_cache[symbol] = (time.time(), df.copy(), source, warning, excluded)
-    return {"df": df, "data_source": source, "warning": warning, "excluded_intraday_bar": excluded}
+        _price_cache[symbol] = (
+            time.time(),
+            df.copy(),
+            source,
+            warning,
+            excluded,
+            dict(live_quote) if live_quote else None,
+        )
+    return {
+        "df": df,
+        "data_source": source,
+        "warning": warning,
+        "excluded_intraday_bar": excluded,
+        "live_quote": live_quote,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -416,6 +580,7 @@ def predict_next_close(ticker: str, force_refresh: bool = False) -> dict[str, An
         "as_of_date": as_of_date,
         "target_date": _next_business_day(as_of_date),
         "current_close": round(current_close, 4),
+        "live_quote": prices.get("live_quote"),
         "predicted_close": round(predicted_close, 4),
         "predicted_change": round(change, 4),
         "predicted_change_pct": round(change_pct, 4),

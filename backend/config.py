@@ -58,7 +58,7 @@ LIVE_PRICE_PERIOD: str = os.getenv("LIVE_PRICE_PERIOD", "3mo")
 LIVE_PRICE_TIMEOUT_SECONDS: float = float(os.getenv("LIVE_PRICE_TIMEOUT_SECONDS", "8"))
 CHART_HISTORY_DAYS: int = int(os.getenv("CHART_HISTORY_DAYS", "30"))
 RISK_RETURN_WINDOW: int = 20
-PRICE_CACHE_TTL_SECONDS: int = int(os.getenv("PRICE_CACHE_TTL_SECONDS", "300"))
+PRICE_CACHE_TTL_SECONDS: int = int(os.getenv("PRICE_CACHE_TTL_SECONDS", "60"))
 
 # --- Signal thresholds -------------------------------------------------------
 # +/-0.5% predicted move is the boundary between Bullish/Neutral/Bearish.

@@ -17,7 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import mongomock  # noqa: E402
 
-from backend import predict_service, sentiment_service  # noqa: E402
+from backend import backtest_service, predict_service, sentiment_service  # noqa: E402
 from backend.database import database  # noqa: E402
 
 FAKE_SENTIMENT = {
@@ -57,13 +57,16 @@ FAKE_SENTIMENT = {
 def offline_prices(monkeypatch):
     """Force the CSV fallback path so tests are deterministic and need no network."""
 
-    def _no_network(symbol):
+    def _no_network(*args, **kwargs):
         raise RuntimeError("network disabled in tests")
 
     monkeypatch.setattr(predict_service, "_fetch_live_history", _no_network)
+    monkeypatch.setattr(backtest_service, "_fetch_extended_yahoo_history", _no_network)
     predict_service._price_cache.clear()
+    backtest_service._backtest_price_cache.clear()
     yield
     predict_service._price_cache.clear()
+    backtest_service._backtest_price_cache.clear()
 
 
 @pytest.fixture()

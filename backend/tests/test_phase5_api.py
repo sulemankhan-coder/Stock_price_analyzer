@@ -84,6 +84,109 @@ def test_intraday_bar_is_dropped_while_market_open():
         assert not excluded and len(df) == 3
 
 
+def test_live_quote_extraction_intraday_and_closed():
+    df = pd.DataFrame(
+        {
+            "Date": ["2026-12-18", "2026-12-21"],
+            "Open": [195.0, 198.0],
+            "High": [201.0, 202.0],
+            "Low": [194.0, 197.0],
+            "Close": [200.0, 205.0],
+            "Volume": [1_000_000, 1_100_000],
+        }
+    )
+    # 2026-12-22 15:00 UTC = 10:00 AM EST (during regular US trading hours)
+    ts_open = int(datetime(2026, 12, 22, 15, 0, tzinfo=timezone.utc).timestamp())
+    meta_open = {
+        "exchangeTimezoneName": "America/New_York",
+        "regularMarketPrice": 209.10,
+        "regularMarketTime": ts_open,
+        "regularMarketDayHigh": 210.0,
+        "regularMarketDayLow": 204.5,
+        "regularMarketVolume": 500_000,
+        "currentTradingPeriod": {
+            "pre": {"start": ts_open - 10_000, "end": ts_open - 1_800},
+            "regular": {"start": ts_open - 1_800, "end": ts_open + 20_000},
+            "post": {"start": ts_open + 20_000, "end": ts_open + 34_000},
+        },
+    }
+    state_open = predict_service._determine_market_state(meta_open, now_epoch=ts_open)
+    assert state_open == "REGULAR"
+
+    quote_open = predict_service._build_live_quote(
+        price=meta_open["regularMarketPrice"],
+        df=df,
+        excluded=True,
+        market_state=state_open,
+        quoted_at="2026-12-22T15:00:00Z",
+        quote_date_et="2026-12-22",
+        day_high=210.0,
+        day_low=204.5,
+        volume=500_000,
+    )
+    assert quote_open is not None
+    assert quote_open["is_intraday"] is True
+    assert quote_open["price"] == 209.1
+    # Change is measured vs last settled close (205.0), NOT 200.0
+    assert quote_open["change"] == pytest.approx(4.1, abs=1e-4)
+    assert quote_open["change_pct"] == pytest.approx(2.0, abs=1e-3)
+
+    # After close, today's bar is settled in `df` (excluded=False, same date)
+    quote_closed = predict_service._build_live_quote(
+        price=205.0,
+        df=df,
+        excluded=False,
+        market_state="CLOSED",
+        quoted_at="2026-12-21T21:00:00Z",
+        quote_date_et="2026-12-21",
+    )
+    assert quote_closed is not None
+    assert quote_closed["is_intraday"] is False
+    # Change is measured vs prior day's settled close (200.0)
+    assert quote_closed["change"] == pytest.approx(5.0, abs=1e-4)
+    assert quote_closed["change_pct"] == pytest.approx(2.5, abs=1e-3)
+
+
+def test_predict_includes_live_quote_without_altering_ml_basis(monkeypatch, client):
+    raw = pd.read_csv(config.RAW_PRICES_CSV)
+    aapl = (
+        raw[raw["Ticker"] == "AAPL"][["Date", "Open", "High", "Low", "Close", "Volume"]]
+        .sort_values("Date")
+        .tail(40)
+        .reset_index(drop=True)
+    )
+    settled_close = float(aapl["Close"].iloc[-1])
+    fake_live = {
+        "price": round(settled_close + 3.25, 4),
+        "change": 3.25,
+        "change_pct": round((3.25 / settled_close) * 100.0, 4),
+        "day_high": round(settled_close + 4.0, 4),
+        "day_low": round(settled_close - 1.0, 4),
+        "volume": 12_345_678,
+        "quoted_at": "2026-12-22T15:30:00Z",
+        "market_state": "REGULAR",
+        "is_intraday": True,
+    }
+    monkeypatch.setattr(
+        predict_service,
+        "_fetch_live_history",
+        lambda sym: (aapl.copy(), True, dict(fake_live)),
+    )
+    predict_service._price_cache.clear()
+    res = client.get("/api/predict/AAPL?refresh=true")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["data_source"] == "live_yfinance"
+    assert body["excluded_intraday_bar"] is True
+    assert body["current_close"] == pytest.approx(settled_close, abs=1e-4)
+    assert body["live_quote"]["price"] == pytest.approx(fake_live["price"], abs=1e-4)
+    assert body["live_quote"]["is_intraday"] is True
+    assert body["live_quote"]["market_state"] == "REGULAR"
+    # Forecast % change remains anchored strictly to the settled ML input close
+    expected_pct = (body["predicted_close"] - body["current_close"]) / body["current_close"] * 100
+    assert abs(expected_pct - body["predicted_change_pct"]) < 1e-3
+
+
 def test_unsupported_ticker_rejected():
     with pytest.raises(predict_service.UnsupportedTickerError):
         predict_service.normalize_ticker("AMZN")
@@ -279,5 +382,110 @@ def test_api_works_without_mongo(offline_prices, fake_sentiment):
             body = c.get("/api/analyze/TSLA").json()
             assert body["analysis_id"] is None and body["database"] == "unavailable"
             assert c.get("/api/history/TSLA").json()["records"] == []
+            # Paper trading still functions gracefully in memory when MongoDB is offline
+            p = c.get("/api/portfolio").json()
+            assert p["storage"] == "memory" and p["cash_balance"] == 10000.0
+            tr = c.post(
+                "/api/portfolio/trade",
+                json={"ticker": "AAPL", "side": "BUY", "amount_usd": 1000.0},
+            )
+            assert tr.status_code == 200
+            assert tr.json()["portfolio"]["storage"] == "memory"
+            assert tr.json()["portfolio"]["cash_balance"] == pytest.approx(9000.0, abs=0.05)
     finally:
         main_module.database = original
+
+
+# ---------------------------------------------------------------------------
+# Strategy Backtesting (Equity Curve)
+# ---------------------------------------------------------------------------
+def test_backtest_endpoint_returns_equity_curve(client):
+    res = client.get("/api/backtest/NVDA?days=60&initial_capital=10000")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ticker"] == "NVDA"
+    assert body["data_source"] == "cached_csv"
+    assert body["trading_days"] == 60
+    assert len(body["equity_curve"]) == 61
+    assert body["equity_curve"][0]["agent_equity"] == pytest.approx(10000.0, abs=1e-2)
+    assert body["equity_curve"][0]["buy_hold_equity"] == pytest.approx(10000.0, abs=1e-2)
+    assert body["alpha_pct"] == pytest.approx(
+        body["agent_return_pct"] - body["buy_hold_return_pct"], abs=0.05
+    )
+    assert body["agent_max_drawdown_pct"] <= 0.0
+    assert body["buy_hold_max_drawdown_pct"] <= 0.0
+    assert sum(body["signal_counts"].values()) == body["trading_days"]
+    assert body["current_position"] in {"LONG", "CASH"}
+
+
+def test_backtest_invalid_ticker_404(client):
+    assert client.get("/api/backtest/AMZN").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Virtual Paper Trading Portfolio ($10,000 Demo Wallet)
+# ---------------------------------------------------------------------------
+def test_paper_trading_full_lifecycle_in_mongo(client, mongo):
+    # 1. Starts with $10,000 cash and zero positions
+    init = client.get("/api/portfolio").json()
+    assert init["initial_cash"] == 10000.0
+    assert init["cash_balance"] == 10000.0
+    assert init["total_equity"] == 10000.0
+    assert init["positions"] == []
+    assert init["storage"] == "mongodb"
+
+    # 2. Buy $2,500 worth of NVDA
+    buy1 = client.post(
+        "/api/portfolio/trade",
+        json={"ticker": "NVDA", "side": "BUY", "amount_usd": 2500.0},
+    )
+    assert buy1.status_code == 200
+    b1 = buy1.json()
+    assert b1["trade"]["side"] == "BUY"
+    assert b1["trade"]["ticker"] == "NVDA"
+    assert b1["portfolio"]["cash_balance"] == pytest.approx(7500.0, abs=0.05)
+    assert len(b1["portfolio"]["positions"]) == 1
+    assert mongo.db.paper_trades.count_documents({}) == 1
+
+    # 3. Reject overspending beyond available cash
+    too_big = client.post(
+        "/api/portfolio/trade",
+        json={"ticker": "AAPL", "side": "BUY", "amount_usd": 50000.0},
+    )
+    assert too_big.status_code == 400
+
+    # 4. Reject selling a stock we don't hold
+    no_pos = client.post(
+        "/api/portfolio/trade",
+        json={"ticker": "TSLA", "side": "SELL", "shares": 1.0},
+    )
+    assert no_pos.status_code == 400
+
+    # 5. Sell half of NVDA shares, then sell remaining half
+    held_shares = b1["portfolio"]["positions"][0]["shares"]
+    sell_half = client.post(
+        "/api/portfolio/trade",
+        json={"ticker": "NVDA", "side": "SELL", "shares": held_shares / 2.0},
+    )
+    assert sell_half.status_code == 200
+    assert sell_half.json()["trade"]["realized_pnl"] == pytest.approx(0.0, abs=0.05)
+    assert len(sell_half.json()["portfolio"]["positions"]) == 1
+
+    remaining_shares = sell_half.json()["portfolio"]["positions"][0]["shares"]
+    sell_rest = client.post(
+        "/api/portfolio/trade",
+        json={"ticker": "NVDA", "side": "SELL", "shares": remaining_shares},
+    )
+    assert sell_rest.status_code == 200
+    assert sell_rest.json()["portfolio"]["positions"] == []
+    assert sell_rest.json()["portfolio"]["cash_balance"] == pytest.approx(10000.0, abs=0.05)
+    assert mongo.db.paper_trades.count_documents({}) == 3
+
+    # 6. Reset wallet clears trade history & restores $10,000
+    reset = client.post("/api/portfolio/reset")
+    assert reset.status_code == 200
+    rbody = reset.json()
+    assert rbody["cash_balance"] == 10000.0
+    assert rbody["positions"] == []
+    assert rbody["recent_trades"] == []
+    assert mongo.db.paper_trades.count_documents({}) == 0

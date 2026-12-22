@@ -1,0 +1,478 @@
+@import "tailwindcss";
+
+/*
+ * Stock Price Analyzer — Compact, Crisp Dark Fintech Typography & Surfaces
+ * Tuned for razor-sharp rendering on Windows & macOS:
+ * - Inter (400 / 500 / 600) with pure tabular-nums (no heavy bold clutter)
+ * - Compact 11px–12.5px UI labels & thin 2px data bars matching the Quantive reference
+ */
+:root {
+  color-scheme: dark;
+
+  /* Deep obsidian-navy surfaces */
+  --bg-app: #070a0f;
+  --bg-panel: #0a0e15;
+  --bg-card: #0e131c;
+  --bg-card-alt: #131924;
+  --bg-control: #151b26;
+  --bg-active: #1d2534;
+
+  /* Crisp 1px hairlines */
+  --border-hairline: rgba(255, 255, 255, 0.065);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.15);
+
+  /* Clean muted text ladder */
+  --text-primary: #e6ebf2;
+  --text-secondary: #8f9bad;
+  --text-muted: #606c7e;
+
+  /* Restrained market polarity */
+  --pos: #22a06b;
+  --pos-text: #34c38f;
+  --pos-bg: rgba(34, 160, 107, 0.1);
+  --pos-border: rgba(34, 160, 107, 0.24);
+
+  --neg: #df4d53;
+  --neg-text: #f0656a;
+  --neg-bg: rgba(223, 77, 83, 0.1);
+  --neg-border: rgba(223, 77, 83, 0.24);
+
+  --neu: #d6943a;
+  --neu-text: #e0a54e;
+  --neu-bg: rgba(214, 148, 58, 0.1);
+  --neu-border: rgba(214, 148, 58, 0.24);
+
+  /* Interactive primary blue */
+  --blue: #2563eb;
+  --blue-text: #5b9cf6;
+  --blue-bg: rgba(37, 99, 235, 0.14);
+  --blue-border: rgba(59, 130, 246, 0.3);
+
+  /* Chart series */
+  --candle-up: #2da46e;
+  --candle-down: #e05258;
+  --line-close: #4c8bf5;
+  --line-ma5: #d4943a;
+  --line-ma10: #6ba3be;
+
+  --chart-grid: rgba(255, 255, 255, 0.04);
+  --chart-axis: #606c7e;
+
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-ticker: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  code,
+  kbd {
+    font-family: var(--font-mono);
+  }
+
+  :where(a:any-link, button, input, [tabindex="0"]):focus-visible {
+    outline: 1.5px solid var(--blue-text);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .surface-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+  }
+
+  .surface-card-interactive {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .surface-card-interactive:hover {
+    border-color: var(--border-subtle);
+    background-color: var(--bg-card-alt);
+  }
+
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    background-color: var(--bg-control);
+    border: 1px solid var(--border-hairline);
+  }
+
+  .segmented-btn {
+    border: 0;
+    border-radius: 4px;
+    padding: 3.5px 9px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: transparent;
+    cursor: pointer;
+    transition: color 120ms ease, background-color 120ms ease;
+  }
+
+  .segmented-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .segmented-btn[aria-pressed="true"] {
+    background-color: var(--bg-active);
+    color: var(--text-primary);
+  }
+
+  /* Crisp, slender section heading matching Quantive reference */
+  .section-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    color: var(--text-primary);
+  }
+
+  .table-wrapper {
+    overflow: auto;
+    max-inline-size: 100%;
+    max-block-size: min(460px, 65vh);
+    container-type: inline-size;
+  }
+
+  .fin-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+  }
+
+  .fin-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background-color: var(--bg-card-alt);
+  }
+
+  .fin-table th {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-hairline);
+    white-space: nowrap;
+  }
+
+  .fin-table td {
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--border-hairline);
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .fin-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .fin-table tbody tr:hover td {
+    background-color: var(--bg-card-alt);
+  }
+
+  .fin-table .col-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.45rem 0.8rem;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #ffffff;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+dialog.terminal-dialog {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0;
+  width: min(500px, calc(100vw - 2rem));
+  max-height: 85vh;
+  overflow: auto;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+
+dialog.terminal-dialog::backdrop {
+  background: rgba(5, 7, 11, 0.68);
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@keyframes fade-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-panel-enter {
+  animation: fade-slide-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gauge-arc {
+  transition: stroke-dashoffset 680ms cubic-bezier(0.22, 1, 0.36, 1), stroke 300ms ease;
+}
+
+.bar-fill {
+  transition: width 650ms cubic-bezier(0.22, 1, 0.36, 1), background-color 280ms ease;
+}
+
+/* Professional Bloomberg / Exchange-style Seamless Marquee Ticker Tape */
+@keyframes ticker-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes live-beacon {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.ticker-font {
+  font-family: var(--font-ticker);
+  font-variant-numeric: tabular-nums;
+}
+
+.ticker-tape-viewport {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 36px,
+    #000 calc(100% - 36px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 36px,
+    #000 calc(100% - 36px),
+    transparent 100%
+  );
+}
+
+.ticker-tape-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: ticker-marquee 34s linear infinite;
+}
+
+.ticker-tape-viewport:hover .ticker-tape-track,
+.ticker-tape-viewport:focus-within .ticker-tape-track {
+  animation-play-state: paused;
+}
+
+.live-beacon {
+  animation: live-beacon 2.2s ease-in-out infinite;
+}
+
+/* Enhanced Primary Header & Navigation Bar */
+.topbar-header {
+  background: linear-gradient(180deg, rgba(16, 22, 34, 0.96) 0%, rgba(10, 14, 21, 0.98) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+}
+
+.brand-logo-frame {
+  border: 1px solid rgba(91, 156, 246, 0.32);
+  box-shadow:
+    0 0 20px rgba(37, 99, 235, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.brand-trigger:hover .brand-logo-frame {
+  transform: translateY(-1px);
+  border-color: rgba(91, 156, 246, 0.58);
+  box-shadow:
+    0 0 24px rgba(37, 99, 235, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.nav-dock {
+  background-color: rgba(255, 255, 255, 0.028);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.nav-pill {
+  color: var(--text-secondary);
+  background: transparent;
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.nav-pill:hover {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.nav-pill-active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #2b6ef2 0%, #1d4ed8 100%);
+  box-shadow:
+    0 4px 16px rgba(37, 99, 235, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.nav-pill-active:hover {
+  color: #ffffff;
+  background: linear-gradient(135deg, #3577f6 0%, #2558e4 100%);
+}
+
+.topbar-control {
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.topbar-control:hover:not(:disabled) {
+  background-color: var(--bg-active);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.topbar-search-focused {
+  border-color: rgba(59, 130, 246, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.skeleton {
+  background: var(--bg-card-alt);
+  border-radius: 6px;
+  animation: pulse-soft 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .animate-panel-enter,
+  .ticker-tape-track,
+  .live-beacon {
+    animation: none;
+  }
+  .ticker-tape-viewport {
+    overflow-x: auto;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .gauge-arc,
+  .bar-fill {
+    transition: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}

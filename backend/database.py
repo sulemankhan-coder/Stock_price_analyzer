@@ -42,6 +42,9 @@ class Database:
         self._last_failure = 0.0
         self._lock = threading.Lock()
         self.last_error: str | None = None
+        # Thread-safe in-memory fallback for paper trading when MongoDB is offline
+        self._mem_portfolio: dict[str, Any] | None = None
+        self._mem_trades: list[dict[str, Any]] = []
 
     # -- connection management --------------------------------------------------
     def connect(self) -> bool:
@@ -79,6 +82,7 @@ class Database:
             [("ticker", ASCENDING), ("headline_key", ASCENDING)], unique=True
         )
         db.news_articles.create_index([("ticker", ASCENDING), ("published_at", DESCENDING)])
+        db.paper_trades.create_index([("portfolio_id", ASCENDING), ("executed_at", DESCENDING)])
 
     def close(self) -> None:
         with self._lock:
@@ -196,6 +200,112 @@ class Database:
         except PyMongoError as exc:
             logger.warning("Failed to read articles: %s", exc)
             return []
+
+    # -- paper trading portfolio --------------------------------------------------
+    @staticmethod
+    def _default_portfolio_doc(initial_cash: float = 10000.0) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        return {
+            "_id": "default",
+            "initial_cash": float(initial_cash),
+            "cash_balance": float(initial_cash),
+            "realized_pnl": 0.0,
+            "positions": {},
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def get_or_create_portfolio(
+        self, initial_cash: float = 10000.0
+    ) -> tuple[dict[str, Any], str]:
+        """Return `(portfolio_doc, storage)` where storage is 'mongodb' or 'memory'."""
+        db = self.db
+        if db is not None:
+            try:
+                doc = db.paper_portfolio.find_one({"_id": "default"})
+                if doc is None:
+                    doc = self._default_portfolio_doc(initial_cash)
+                    db.paper_portfolio.insert_one(doc)
+                return doc, "mongodb"
+            except PyMongoError as exc:
+                logger.warning("Failed to load paper portfolio from MongoDB: %s", exc)
+
+        with self._lock:
+            if self._mem_portfolio is None:
+                self._mem_portfolio = self._default_portfolio_doc(initial_cash)
+            return dict(self._mem_portfolio), "memory"
+
+    def save_portfolio(self, doc: dict[str, Any]) -> str:
+        """Persist updated paper portfolio state; returns 'mongodb' or 'memory'."""
+        updated = dict(doc)
+        updated["_id"] = "default"
+        updated["updated_at"] = datetime.now(timezone.utc)
+        db = self.db
+        if db is not None:
+            try:
+                db.paper_portfolio.replace_one({"_id": "default"}, updated, upsert=True)
+                return "mongodb"
+            except PyMongoError as exc:
+                logger.warning("Failed to save paper portfolio to MongoDB: %s", exc)
+
+        with self._lock:
+            self._mem_portfolio = updated
+        return "memory"
+
+    def record_paper_trade(self, trade: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        """Insert a paper trade ledger entry; returns `(saved_doc, storage)`."""
+        entry = dict(trade)
+        entry.setdefault("portfolio_id", "default")
+        entry.setdefault("executed_at", datetime.now(timezone.utc))
+        db = self.db
+        if db is not None:
+            try:
+                res = db.paper_trades.insert_one(entry)
+                entry["_id"] = res.inserted_id
+                return entry, "mongodb"
+            except PyMongoError as exc:
+                logger.warning("Failed to record paper trade in MongoDB: %s", exc)
+
+        with self._lock:
+            entry["_id"] = f"mem-{len(self._mem_trades) + 1}"
+            self._mem_trades.insert(0, entry)
+        return entry, "memory"
+
+    def get_paper_trades(self, limit: int = 50) -> list[dict[str, Any]]:
+        db = self.db
+        if db is not None:
+            try:
+                cursor = (
+                    db.paper_trades.find({"portfolio_id": "default"})
+                    .sort("executed_at", DESCENDING)
+                    .limit(int(limit))
+                )
+                return list(cursor)
+            except PyMongoError as exc:
+                logger.warning("Failed to load paper trades from MongoDB: %s", exc)
+
+        with self._lock:
+            return list(self._mem_trades[: int(limit)])
+
+    def reset_portfolio(self, initial_cash: float = 10000.0) -> tuple[dict[str, Any], str]:
+        """Reset wallet to `initial_cash`, clear all positions and trade history."""
+        fresh = self._default_portfolio_doc(initial_cash)
+        db = self.db
+        if db is not None:
+            try:
+                db.paper_portfolio.replace_one({"_id": "default"}, fresh, upsert=True)
+                db.paper_trades.delete_many({"portfolio_id": "default"})
+                with self._lock:
+                    self._mem_portfolio = None
+                    self._mem_trades = []
+                return fresh, "mongodb"
+            except PyMongoError as exc:
+                logger.warning("Failed to reset paper portfolio in MongoDB: %s", exc)
+
+        with self._lock:
+            self._mem_portfolio = fresh
+            self._mem_trades = []
+        return dict(fresh), "memory"
 
 
 database = Database(config.MONGODB_URI, config.MONGODB_DB_NAME, config.MONGODB_TIMEOUT_MS)
