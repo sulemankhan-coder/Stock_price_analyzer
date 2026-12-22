@@ -1,4 +1,4 @@
-# Stock Price Analyzer — AI Market Intelligence & Paper Trading Terminal
+# Stock Price Analyzer AI Market Intelligence & Paper Trading Terminal
 
 A full-stack AI stock analysis, next-day price forecasting, FinBERT news sentiment, risk scoring, strategy backtesting, and virtual paper trading platform for **AAPL, MSFT, NVDA, GOOGL, and TSLA**.
 
